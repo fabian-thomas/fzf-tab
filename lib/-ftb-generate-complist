@@ -2,7 +2,7 @@
 
 local dsuf dpre k _v filepath first_word show_group default_color prefix bs=$'\b'
 local -a list_colors group_colors tcandidates reply match mbegin mend
-local -i  same_word=1 colorful=0
+local -i  same_word=1 colorful=0 nosort_args=0
 local -Ua duplicate_groups=()
 local -A word_map=()
 
@@ -37,6 +37,9 @@ if (( $+builtins[fzf-tab-candidates-generate] )); then
 else
   for k _v in "${(@ps:\2:)_ftb_compcap}"; do
     local -A v=("${(@0)_v}")
+    # file candidates are already ordered by the completion system
+    # (e.g. the file-sort style), so skip fzf-tab's own sorting for them
+    (( $+v[realdir] )) && nosort_args=1
     [[ $v[word] == ${first_word:=$v[word]} ]] || same_word=0
 
     # add character and color to describe the type of the files
@@ -83,20 +86,22 @@ fi
 (( same_word )) && tcandidates[2,-1]=()
 
 # sort and remove sort group or other index
-zstyle -T ":completion:$_ftb_curcontext" sort
-if (( $? != 1 )); then
-  if (( colorful )); then
-    # if enable list_colors, we should skip the first field
-    if [[ ${commands[sort]:A:t} != (|busybox*) ]]; then
-      # this is faster but doesn't work if `find` is from busybox
-      tcandidates=(${(f)"$(command sort -u -t '\0' -k 2 <<< ${(pj:\n:)tcandidates})"})
+if (( ! nosort_args )); then
+  zstyle -T ":completion:$_ftb_curcontext" sort
+  if (( $? != 1 )); then
+    if (( colorful )); then
+      # if enable list_colors, we should skip the first field
+      if [[ ${commands[sort]:A:t} != (|busybox*) ]]; then
+        # this is faster but doesn't work if `find` is from busybox
+        tcandidates=(${(f)"$(command sort -u -t '\0' -k 2 <<< ${(pj:\n:)tcandidates})"})
+      else
+        # slower but portable
+        tcandidates=(${(@o)${(@)tcandidates:/(#b)([^$'\0']#)$'\0'(*)/$match[2]$'\0'$match[1]}})
+        tcandidates=(${(@)tcandidates/(#b)(*)$'\0'([^$'\0']#)/$match[2]$'\0'$match[1]})
+      fi
     else
-      # slower but portable
-      tcandidates=(${(@o)${(@)tcandidates:/(#b)([^$'\0']#)$'\0'(*)/$match[2]$'\0'$match[1]}})
-      tcandidates=(${(@)tcandidates/(#b)(*)$'\0'([^$'\0']#)/$match[2]$'\0'$match[1]})
+      tcandidates=("${(@o)tcandidates}")
     fi
-  else
-    tcandidates=("${(@o)tcandidates}")
   fi
 fi
 typeset -gUa _ftb_complist=("${(@)tcandidates//[0-9]#$bs}")
